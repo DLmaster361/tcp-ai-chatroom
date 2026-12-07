@@ -1,12 +1,10 @@
 # TCP Socket 多人聊天室
 
-按《计算机网络实验课程设计_2026Fall.docx》实现的 C/S 桌面聊天室。使用 Python 标准库 `socket`、`threading`、`sqlite3`、`tkinter`，终端日志使用 Loguru。
-
-已接入真实 AI Agent：每日北京时间 **08:00**，或在群内发送 **`@AI总结`**，读取过去 24 小时的群聊，生成简要摘要，并把各用户相关的待办清单分别通过 **Agent 私聊** 发送。模型实际请求服务端工具，界面可查看真实调用记录；AI 失败不影响基本聊天。
+基于 TCP Socket 的 C/S 桌面聊天室，接入真实 AI Agent：每日北京时间 **08:00**，或在群内发送 **`@AI总结`**，读取过去 24 小时的群聊，生成简要摘要，并把各用户相关的待办清单分别通过 **Agent 私聊** 发送。Agent 功能需要配置 deepseek access-key，未配置时仅基本聊天功能可用。
 
 ## 快速启动
 
-环境：Python 3.10 或更高版本，带 Tk。推荐 Windows；Linux 需要桌面环境及发行版提供的 `python3-tk`。所有命令在项目根目录执行。
+环境：Windows；Python 3.10+。
 
 首次运行前安装依赖：
 
@@ -20,55 +18,71 @@ python -m pip install -r requirements.txt
    python -m chatroom.server
    ```
 
-2. 再打开三个终端，各启动一个客户端：
+2. 启动客户端：
 
    ```powershell
    python -m chatroom.client
    ```
 
-3. 在三个客户端分别注册不同账号，然后登录。默认连接 `127.0.0.1:9009`。密码 6～128 位；用户名 1～20 位，支持中文、字母、数字、下划线和短横线。`Agent` 是保留名。同一账号不能重复在线。
+## 进阶配置
 
-Windows 也可双击 `start_server.bat`，再双击三次 `start_client.bat`。需确保 `python` 在 PATH 中。
+### 1. 配置 AI 密钥
 
-### 终端日志
+AI 配置只在服务端电脑进行，客户端不需要密钥。未配置密钥时自动关闭 AI，基本聊天及已有 AI 私聊记录仍可使用。
 
-服务端和客户端默认将 INFO 及以上日志实时输出到终端（stderr），包含时间、级别、线程和代码位置。记录启动与关闭、连接与断开、注册登录、消息投递及 Agent 任务；不打印密码、API 密钥、聊天正文或图片内容。异常堆栈关闭局部变量展示。
-
-需要查看历史查询等调试日志时：
-
-```powershell
-python -m chatroom.server --log-level DEBUG
-python -m chatroom.client --log-level DEBUG
-```
-
-`--log-level` 支持 `DEBUG`、`INFO`（默认）、`WARNING`、`ERROR`。
-
-### AI 配置
-
-当前电脑已保存当前 Windows 用户可解密的 API 密钥，源码不包含密钥。默认接口为用户提供的 `https://cf.api.fan/v1`，模型为该接口已实际验证可用的 `deepseek-v4-flash`。**重启服务端和客户端后即可使用。**
-
-换电脑、换 Windows 用户或更新密钥时，在服务端电脑运行：
+**方式一：Windows 加密保存，适合长期使用**
 
 ```powershell
 python -m chatroom.credentials
 ```
 
-按隐藏输入提示粘贴密钥。非 Windows 可通过 `CHATROOM_AI_API_KEY` 环境变量提供密钥。只需服务端配置，客户端不接触密钥。没有密钥时自动关闭 AI，仍可聊天及查看已有 AI 私聊记录。
+该命令会隐藏输入，按提示粘贴 API Key。密钥使用 Windows DPAPI 加密，保存在 `%LOCALAPPDATA%\TcpChatroom\agent-key.dpapi`，不写入源码。以后直接启动服务端即可读取；换电脑、换 Windows 用户或更新密钥时，重新运行第一条命令。
 
-支持 `CHATROOM_AI_BASE_URL`、`CHATROOM_AI_MODEL`、`CHATROOM_AI_DAILY_HOUR` 等环境变量；详见 [Agent 配置与工作流程](docs/AGENT.md)。定时功能在服务端内运行，08:00 时需服务端和网络可用；当天较晚启动会补执行一次，重启不会重复发送当天定时结果。
-
-局域网部署：服务端默认监听 `0.0.0.0:9009`；客户端填写服务端电脑的局域网 IP，或执行：
+**方式二：环境变量，适合临时测试或非 Windows 环境**
 
 ```powershell
-python -m chatroom.client --host 192.168.1.20 --port 9009
+$env:CHATROOM_AI_API_KEY = '替换为你的 API Key'
 ```
 
-按实际 IP 替换示例地址。Windows 如提示防火墙，允许 Python 在所用的专用网络接收连接。服务器地址 `0.0.0.0` 仅用于监听，客户端不能把它当作目标地址。
-
-自定义服务端配置：
+`CHATROOM_AI_API_KEY` 优先于本机加密文件，明文存储，仅对当前 PowerShell 窗口及从它启动的进程生效，关闭窗口后不会保留。需要取消临时覆盖时，在停止服务端后执行以下命令，再重新启动：
 
 ```powershell
-python -m chatroom.server --host 0.0.0.0 --port 9010 --db data/demo.db
+Remove-Item Env:CHATROOM_AI_API_KEY -ErrorAction SilentlyContinue
+```
+
+### 2. 更换模型接口和模型
+
+- `CHATROOM_AI_BASE_URL`：接口基础地址，默认 `https://cf.api.fan/v1`。必须使用 HTTPS；填写基础路径，不要附加 `/chat/completions`，程序会自动拼接。地址不能包含账号密码、查询参数或片段。
+- `CHATROOM_AI_MODEL`：接口支持的模型名称，默认 `deepseek-v4-flash`。模型需支持函数调用和 JSON 输出，密钥需与所选接口匹配。
+
+默认地址是第三方兼容接口；按实际服务商提供的地址和模型名替换。以下示例显式设置当前默认值：
+
+```powershell
+$env:CHATROOM_AI_BASE_URL = 'https://cf.api.fan/v1'
+$env:CHATROOM_AI_MODEL = 'deepseek-v4-flash'
+```
+
+### 3. 调整 AI 开关和每日总结
+
+- `CHATROOM_AGENT_ENABLED`：默认 `1`。设为 `0` 完全关闭 AI，包括手动和定时总结；基本聊天及已有总结记录不受影响。
+- `CHATROOM_AI_SCHEDULE`：默认 `1`。设为 `0` 仅关闭每日定时总结，仍可在群聊发送 `@AI总结` 或点击“AI 总结过去 24 小时”手动触发。
+- `CHATROOM_AI_DAILY_HOUR`：默认 `8`，取值为 `0`～`23` 的整数，始终按北京时间解释，与电脑本地时区无关。它只调整每日执行时刻，每次仍总结此前 24 小时的群聊。
+
+### 4. 配置监听地址、端口和数据库
+
+服务端支持以下启动参数：
+
+- `--host`：监听地址，默认 `0.0.0.0`，接受本机及局域网连接；改为 `127.0.0.1` 时只接受本机连接。
+- `--port`：TCP 端口，默认 `9009`。端口被占用时可换用其他可用端口，客户端必须填写相同端口。
+- `--db`：SQLite 数据库文件，默认 `data/chat.db`。相对路径按启动命令时的当前目录解析；指定新文件会使用独立数据库，不会自动迁移原有账号和聊天记录。
+
+### 5. 调整终端日志级别
+
+服务端和客户端都使用 Loguru 打印日志，支持 `--log-level`：`DEBUG` 用于查看历史查询等调试信息，`INFO` 为日常运行默认值，`WARNING` 只保留警告和错误，`ERROR` 只保留错误。异常日志包含堆栈，关闭局部变量展示。
+
+```powershell
+python -m chatroom.server --log-level DEBUG
+python -m chatroom.client --host 127.0.0.1 --port 9009 --log-level DEBUG
 ```
 
 ## 功能使用
@@ -110,22 +124,6 @@ python -m unittest tests.test_agent.LiveAgentTests -v
 Remove-Item Env:CHATROOM_LIVE_AI_TEST
 ```
 
-## 项目结构
+## 声明
 
-```text
-chatroom/
-  protocol.py    长度前缀分帧及 JSON 编解码
-  server.py      TCP 监听、身份校验、在线管理、转发与权限
-  storage.py     SQLite、密码散列、历史检索和撤回
-  transport.py   客户端网络线程、发送队列、心跳
-  client.py      Tkinter 桌面界面
-  agent.py       Agent 工作线程、真实工具、提示词、总结校验、每日调度
-  ai_provider.py HTTPS 模型接口及配置
-  credentials.py Windows DPAPI 加密密钥存储
-tests/           网络与桌面集成测试
-docs/            设计说明、验收步骤与实际验证记录
-```
-
-详见 [设计说明](docs/DESIGN.md)、[验收与展示步骤](docs/ACCEPTANCE.md) 和 [测试记录](docs/TESTING.md)。
-
-这是课程实验版本：通信为明文 TCP，未实现 TLS、注册速率限制或互联网部署所需的运维防护。撤回不能删除接收者已经截图或另行保存的内容。建议在本机或可信局域网展示。
+本项目属于课程作业，采用 Vibe Coding 方式开发。项目的代码质量与架构设计未考虑长期维护需求，不建议将其作为 AI 的学习资料、代码生成参考或架构设计依据。
